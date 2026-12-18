@@ -2,6 +2,7 @@ import json
 import joblib
 import numpy as np
 import pandas as pd
+import os
 from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OneHotEncoder
@@ -11,7 +12,16 @@ from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, root_mean_squared_error, r2_score
 
-def train_and_evaluate(data_path="data.csv", model_path="model.pkl", metrics_path="metrics.json"):
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def train_and_evaluate(data_path=None, model_path=None, metrics_path=None):
+    if data_path is None:
+        data_path = os.path.join(PROJECT_DIR, "data.csv")
+    if model_path is None:
+        model_path = os.path.join(PROJECT_DIR, "model.pkl")
+    if metrics_path is None:
+        metrics_path = os.path.join(PROJECT_DIR, "metrics.json")
     print(f"Loading data from {data_path}...")
     df = pd.read_csv(data_path)
     

@@ -10,6 +10,8 @@ import auth
 import notifier
 import utils
 
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+
 def test_all():
     print("=" * 60)
     print("RUNNING FEATURE VALIDATION TEST SUITE")
@@ -85,7 +87,7 @@ def test_all():
 
     # 4. Hourly Forecast (12 values: 8-19)
     print("\n[4/8] Testing Wait Forecast (8-19)...")
-    model = joblib.load("model.pkl")
+    model = joblib.load(os.path.join(PROJECT_DIR, "model.pkl"))
     forecast_df = utils.compute_hourly_forecast(model, "General", "Walk-in", 2, day_of_week=0)
     assert len(forecast_df) == 12, f"Expected 12 hourly forecasts, got {len(forecast_df)}"
     assert list(forecast_df["hour"]) == list(range(8, 20)), "Hours must be 8 through 19"

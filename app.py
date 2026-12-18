@@ -16,9 +16,10 @@ import utils
 db.migrate_db()
 auth.seed_default_users()
 
-MODEL_FILE = "model.pkl"
-DATA_FILE = "data.csv"
-METRICS_FILE = "metrics.json"
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_FILE = os.path.join(PROJECT_DIR, "model.pkl")
+DATA_FILE = os.path.join(PROJECT_DIR, "data.csv")
+METRICS_FILE = os.path.join(PROJECT_DIR, "metrics.json")
 
 @st.cache_resource
 def load_prediction_model():
@@ -112,7 +113,11 @@ st.session_state["selected_page"] = selected_page
 # App URL Configuration for QR codes
 st.sidebar.markdown("---")
 if "app_url" not in st.session_state:
-    st.session_state["app_url"] = utils.get_default_app_url()
+    try:
+        public_url = st.context.url
+    except Exception:
+        public_url = None
+    st.session_state["app_url"] = utils.get_default_app_url(public_url)
 sidebar_app_url = st.sidebar.text_input("Application URL (for QR codes):", value=st.session_state["app_url"])
 st.session_state["app_url"] = sidebar_app_url
 
