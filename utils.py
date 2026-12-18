@@ -1,12 +1,15 @@
 import io
 import os
 import socket
+from urllib.parse import urlsplit
 from datetime import datetime
 import numpy as np
 import pandas as pd
 import qrcode
 from PIL import Image
 from fpdf import FPDF
+
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # --- Network & URL Utilities ---
 
@@ -23,8 +26,24 @@ def get_local_ip() -> str:
     except Exception:
         return "127.0.0.1"
 
-def get_default_app_url() -> str:
-    """Return default application base URL with detected IP and port 8501."""
+def get_default_app_url(public_url: str = None) -> str:
+    """Return a valid base URL for QR and PDF links."""
+    candidate = public_url if isinstance(public_url, str) else None
+    if not candidate:
+        configured_url = os.environ.get("STREAMLIT_APP_URL")
+        candidate = configured_url if isinstance(configured_url, str) else None
+    if candidate:
+        candidate = candidate.strip()
+        if candidate:
+            try:
+                parsed = urlsplit(candidate)
+                if parsed.scheme and parsed.netloc:
+                    candidate = f"{parsed.scheme}://{parsed.netloc}"
+                    if parsed.path not in ("", "/"):
+                        candidate += parsed.path.rstrip("/")
+            except (TypeError, ValueError):
+                pass
+            return candidate.rstrip("/")
     return f"http://{get_local_ip()}:8501"
 
 
@@ -108,7 +127,7 @@ def generate_token_pdf(token_data: dict, app_url: str = "") -> bytes:
         y += line_h
         
     # 4. QR Code linking to Track My Token
-    base_url = app_url or get_default_app_url()
+    base_url = get_default_app_url(app_url)
     token_num = token_data.get("token", "")
     track_url = f"{base_url}/?page=track&token={token_num}"
     
@@ -132,8 +151,10 @@ def generate_token_pdf(token_data: dict, app_url: str = "") -> bytes:
 
 # --- Hourly Forecast & Best Time to Visit (Features 7 & 8) ---
 
-def load_hourly_average_queues(data_path="data.csv") -> dict:
+def load_hourly_average_queues(data_path=None) -> dict:
     """Calculate the average historical queue length for hours 8-19 from data.csv."""
+    if data_path is None:
+        data_path = os.path.join(PROJECT_DIR, "data.csv")
     if os.path.exists(data_path):
         df = pd.read_csv(data_path)
         avg_q = df.groupby("hour")["queue_length"].mean().round().astype(int).to_dict()
@@ -142,11 +163,13 @@ def load_hourly_average_queues(data_path="data.csv") -> dict:
     return {h: 9 if h in {9, 10, 11, 17, 18} else 6 for h in range(8, 20)}
 
 def compute_hourly_forecast(model, department: str, visit_type: str, doctors: int, 
-                            day_of_week: int = None, data_path: str = "data.csv") -> pd.DataFrame:
+                            day_of_week: int = None, data_path: str = None) -> pd.DataFrame:
     """
     Predict wait time for each hour from 8 to 19 using the trained ML model.
     Uses historical average queue length per hour from data.csv.
     """
+    if data_path is None:
+        data_path = os.path.join(PROJECT_DIR, "data.csv")
     if day_of_week is None:
         day_of_week = datetime.now().weekday()
         
@@ -185,7 +208,7 @@ def compute_hourly_forecast(model, department: str, visit_type: str, doctors: in
     return pd.DataFrame(rows)
 
 def compute_best_times_to_visit(model, department: str, visit_type: str, doctors: int,
-                                day_of_week: int = None, data_path: str = "data.csv") -> dict:
+                                day_of_week: int = None, data_path: str = None) -> dict:
     """
     Identify the 3 hours with the lowest predicted wait time for today.
     """

@@ -32,13 +32,15 @@ def seed_default_users():
         with conn:
             cur = conn.cursor()
             for username, password, role in default_users:
-                cur.execute(
-                    """
-                    INSERT OR IGNORE INTO users (username, password_hash, role)
-                    VALUES (?, ?, ?)
-                    """,
-                    (username, hash_password(password), role),
-                )
+                cur.execute("SELECT 1 FROM users WHERE username = ?", (username,))
+                if cur.fetchone() is None:
+                    cur.execute(
+                        """
+                        INSERT OR IGNORE INTO users (username, password_hash, role)
+                        VALUES (?, ?, ?)
+                        """,
+                        (username, hash_password(password), role),
+                    )
     finally:
         conn.close()
 

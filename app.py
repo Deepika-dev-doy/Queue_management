@@ -23,9 +23,13 @@ METRICS_FILE = os.path.join(PROJECT_DIR, "metrics.json")
 
 @st.cache_resource
 def load_prediction_model():
-    if os.path.exists(MODEL_FILE):
+    if not os.path.exists(MODEL_FILE):
+        return None
+    try:
         return joblib.load(MODEL_FILE)
-    return None
+    except Exception as exc:
+        print(f"Unable to load model {MODEL_FILE}: {exc}")
+        return None
 
 # Streamlit Page Configuration
 st.set_page_config(
@@ -115,9 +119,9 @@ st.sidebar.markdown("---")
 if "app_url" not in st.session_state:
     try:
         public_url = st.context.url
-    except Exception:
+    except (AttributeError, RuntimeError):
         public_url = None
-    st.session_state["app_url"] = utils.get_default_app_url(public_url)
+    st.session_state["app_url"] = utils.get_default_app_url(public_url=public_url)
 sidebar_app_url = st.sidebar.text_input("Application URL (for QR codes):", value=st.session_state["app_url"])
 st.session_state["app_url"] = sidebar_app_url
 
@@ -184,8 +188,6 @@ if selected_page == "Patient Check-in":
                 # Fetch doctors from department_status table
                 dept_docs = db.get_department_doctors(preview_dept)
                 current_queue = db.get_waiting_queue_count(preview_dept)
-                new_token = db.get_max_token() + 1
-                
                 # Predict wait using trained model
                 input_df = pd.DataFrame([{
                     "hour": clamped_hour,
@@ -205,8 +207,7 @@ if selected_page == "Patient Check-in":
                 expected_call_time_str = expected_call_dt.strftime("%I:%M %p")
                 
                 # Insert into database
-                db.add_patient(
-                    token=new_token,
+                new_token, _patient_id = db.add_patient_atomic(
                     name=name.strip(),
                     department=preview_dept,
                     visit_type=visit_type,
@@ -441,7 +442,9 @@ elif selected_page == "QR Check-in":
         )
         st.session_state["app_url"] = app_url_input
         
-        checkin_url = f"{app_url_input}/?page=checkin"
+        app_url_input = app_url_input.strip().rstrip("/")
+        st.session_state["app_url"] = app_url_input or utils.get_default_app_url()
+        checkin_url = f"{st.session_state['app_url']}/?page=checkin"
         st.code(checkin_url, language="text")
         
         st.warning("⚠️ **Wi-Fi Connectivity Requirement:** The patient's mobile smartphone must be connected to the same Wi-Fi / local network as this computer to open the page.")

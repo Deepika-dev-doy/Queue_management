@@ -1,5 +1,8 @@
 import numpy as np
 import pandas as pd
+import os
+
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 def generate_hospital_data(n_samples=5000, seed=42, output_path="data.csv"):
     np.random.seed(seed)
@@ -71,4 +74,4 @@ def generate_hospital_data(n_samples=5000, seed=42, output_path="data.csv"):
     return df
 
 if __name__ == "__main__":
-    generate_hospital_data()
+    generate_hospital_data(output_path=os.path.join(PROJECT_DIR, "data.csv"))

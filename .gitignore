@@ -23,14 +23,9 @@ venv.bak/
 .coverage
 htmlcov/
 
-# Local databases and runtime state
-*.db
-*.sqlite3
-queue.db
-
-# Large serialized model files (reproducible via python train_model.py)
-model.pkl
-*.pkl
+# Local database/runtime state
+# queue.db is intentionally tracked so Cloud starts with the existing project data.
+# Do not add queue.db here.
 
 # Streamlit local runtime settings and secrets
 .streamlit/secrets.toml

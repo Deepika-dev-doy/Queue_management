@@ -3,7 +3,8 @@ import sqlite3
 from datetime import datetime, timedelta
 import pandas as pd
 
-DB_FILE = "queue.db"
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_FILE = os.path.join(PROJECT_DIR, "queue.db")
 
 def get_db_connection():
     """Create a thread-safe connection to the SQLite database."""
@@ -19,89 +20,86 @@ def migrate_db():
     Seeds department_status and default user credentials.
     """
     conn = get_db_connection()
-    with conn:
-        cur = conn.cursor()
-        
-        # 1. Ensure patients table exists
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS patients (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                token INTEGER NOT NULL,
-                name TEXT NOT NULL,
-                department TEXT NOT NULL,
-                visit_type TEXT NOT NULL,
-                predicted_wait REAL NOT NULL,
-                checkin_time TEXT NOT NULL,
-                called_time TEXT,
-                actual_wait_minutes REAL,
-                status TEXT NOT NULL
-            )
-        """)
-        
-        # Check existing columns in patients
-        cur.execute("PRAGMA table_info(patients)")
-        columns = [row["name"] for row in cur.fetchall()]
-        
-        if "phone" not in columns:
-            cur.execute("ALTER TABLE patients ADD COLUMN phone TEXT")
-        if "email" not in columns:
-            cur.execute("ALTER TABLE patients ADD COLUMN email TEXT")
-        if "expected_call_time" not in columns:
-            cur.execute("ALTER TABLE patients ADD COLUMN expected_call_time TEXT")
+    try:
+        with conn:
+            cur = conn.cursor()
             
-        # Backfill expected_call_time for existing rows if null
-        cur.execute("SELECT id, checkin_time, predicted_wait FROM patients WHERE expected_call_time IS NULL")
-        for row in cur.fetchall():
-            try:
-                checkin_dt = datetime.strptime(row["checkin_time"], "%Y-%m-%d %H:%M:%S")
-                pred_wait = row["predicted_wait"] or 0.0
-                exp_dt = checkin_dt + timedelta(minutes=float(pred_wait))
-                exp_str = exp_dt.strftime("%Y-%m-%d %H:%M:%S")
-                cur.execute("UPDATE patients SET expected_call_time = ? WHERE id = ?", (exp_str, row["id"]))
-            except Exception:
-                pass
+            # 1. Ensure patients table exists
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS patients (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    token INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    department TEXT NOT NULL,
+                    visit_type TEXT NOT NULL,
+                    predicted_wait REAL NOT NULL,
+                    checkin_time TEXT NOT NULL,
+                    called_time TEXT,
+                    actual_wait_minutes REAL,
+                    status TEXT NOT NULL
+                )
+            """)
+            
+            # Check existing columns in patients
+            cur.execute("PRAGMA table_info(patients)")
+            columns = [row["name"] for row in cur.fetchall()]
+            
+            if "phone" not in columns:
+                cur.execute("ALTER TABLE patients ADD COLUMN phone TEXT")
+            if "email" not in columns:
+                cur.execute("ALTER TABLE patients ADD COLUMN email TEXT")
+            if "expected_call_time" not in columns:
+                cur.execute("ALTER TABLE patients ADD COLUMN expected_call_time TEXT")
+                
+            # Backfill expected_call_time for existing rows if null
+            cur.execute("SELECT id, checkin_time, predicted_wait FROM patients WHERE expected_call_time IS NULL")
+            for row in cur.fetchall():
+                try:
+                    checkin_dt = datetime.strptime(row["checkin_time"], "%Y-%m-%d %H:%M:%S")
+                    pred_wait = row["predicted_wait"] or 0.0
+                    exp_dt = checkin_dt + timedelta(minutes=float(pred_wait))
+                    exp_str = exp_dt.strftime("%Y-%m-%d %H:%M:%S")
+                    cur.execute("UPDATE patients SET expected_call_time = ? WHERE id = ?", (exp_str, row["id"]))
+                except Exception:
+                    pass
 
-        # 2. department_status table
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS department_status (
-                department TEXT PRIMARY KEY,
-                doctors_available INTEGER NOT NULL DEFAULT 2
-            )
-        """)
-        
-        # Seed 4 departments if empty
-        cur.execute("SELECT COUNT(*) FROM department_status")
-        if cur.fetchone()[0] == 0:
-            departments = ["General", "Cardiology", "Orthopedics", "Pediatrics"]
-            for dept in departments:
+            # 2. department_status table
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS department_status (
+                    department TEXT PRIMARY KEY,
+                    doctors_available INTEGER NOT NULL DEFAULT 2
+                )
+            """)
+            
+            for department in ("General", "Cardiology", "Orthopedics", "Pediatrics"):
                 cur.execute(
-                    "INSERT INTO department_status (department, doctors_available) VALUES (?, ?)",
-                    (dept, 2)
+                    "INSERT OR IGNORE INTO department_status (department, doctors_available) VALUES (?, ?)",
+                    (department, 2)
                 )
 
-        # 3. users table
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                username TEXT PRIMARY KEY,
-                password_hash TEXT NOT NULL,
-                role TEXT NOT NULL
-            )
-        """)
-        
-        # 4. notifications table
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS notifications (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                token INTEGER,
-                channel TEXT NOT NULL,
-                recipient TEXT,
-                message TEXT NOT NULL,
-                status TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-        """)
-        
-    conn.close()
+            # 3. users table
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    username TEXT PRIMARY KEY,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL
+                )
+            """)
+            
+            # 4. notifications table
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS notifications (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    token INTEGER,
+                    channel TEXT NOT NULL,
+                    recipient TEXT,
+                    message TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+    finally:
+        conn.close()
 
 # Database Helper Functions
 
@@ -145,6 +143,28 @@ def add_patient(token: int, name: str, department: str, visit_type: str,
         patient_id = cur.lastrowid
     conn.close()
     return patient_id
+
+def add_patient_atomic(name: str, department: str, visit_type: str,
+                       predicted_wait: float, checkin_time: str, expected_call_time: str,
+                       phone: str = "", email: str = "") -> tuple:
+    """Atomically allocate the next token and insert a waiting patient."""
+    conn = get_db_connection()
+    try:
+        with conn:
+            cur = conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            cur.execute("SELECT COALESCE(MAX(token), 0) FROM patients")
+            token = int(cur.fetchone()[0]) + 1
+            cur.execute("""
+                INSERT INTO patients (token, name, department, visit_type, predicted_wait,
+                                    checkin_time, expected_call_time, phone, email, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting')
+            """, (token, name, department, visit_type, predicted_wait,
+                  checkin_time, expected_call_time, phone or None, email or None))
+            patient_id = cur.lastrowid
+        return int(token), int(patient_id)
+    finally:
+        conn.close()
 
 def get_max_token() -> int:
     conn = get_db_connection()

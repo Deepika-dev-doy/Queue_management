@@ -1,5 +1,7 @@
 import os
 import sqlite3
+import shutil
+import tempfile
 from datetime import datetime, timedelta
 import joblib
 import pandas as pd
@@ -13,6 +15,11 @@ import utils
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 def test_all():
+    original_db_file = db.DB_FILE
+    temp_dir = tempfile.mkdtemp(prefix="queue_audit_")
+    test_db_file = os.path.join(temp_dir, "queue.db")
+    shutil.copy2(original_db_file, test_db_file)
+    db.DB_FILE = test_db_file
     print("=" * 60)
     print("RUNNING FEATURE VALIDATION TEST SUITE")
     print("=" * 60)
@@ -97,10 +104,24 @@ def test_all():
     p_rec = db.get_patient_by_token(9999)
     assert p_rec is not None, "Failed to fetch inserted patient"
     assert p_rec["expected_call_time"] == exp_str, "Expected call time mismatch"
+    atomic_token, atomic_id = db.add_patient_atomic(
+        name="Atomic Test Patient",
+        department="General",
+        visit_type="Walk-in",
+        predicted_wait=15.0,
+        checkin_time=now_str,
+        expected_call_time=exp_str,
+        phone="",
+        email=""
+    )
+    atomic_record = db.get_patient_by_token(atomic_token)
+    assert atomic_record is not None and atomic_record["id"] == atomic_id
+    assert atomic_token > 9999
     # Clean up test row
     conn = db.get_db_connection()
     with conn:
         conn.execute("DELETE FROM patients WHERE token = 9999")
+        conn.execute("DELETE FROM patients WHERE token = ?", (atomic_token,))
     conn.close()
     print("  -> PASS: Expected call time correctly computed and persisted.")
 
@@ -167,9 +188,18 @@ def test_all():
     assert match.iloc[0]["channel"] == "simulated", "Logged channel must be 'simulated'"
     print("  -> PASS: Notification dispatched and logged to database in simulated mode.")
 
+    print("\n[9/9] Testing App URL Generation...")
+    assert utils.get_default_app_url(None).startswith(("http://", "https://"))
+    assert utils.get_default_app_url("").startswith(("http://", "https://"))
+    assert utils.get_default_app_url("https://queue-example.streamlit.app/") == "https://queue-example.streamlit.app"
+    assert utils.get_default_app_url(" https://queue-example.streamlit.app/path/?page=track ") == "https://queue-example.streamlit.app/path"
+    print("  -> PASS: URL generation handled valid, empty, and missing values.")
+
     print("\n" + "=" * 60)
-    print("ALL TESTS PASSED SUCCESSFULLY! (8/8)")
+    print("ALL TESTS PASSED SUCCESSFULLY! (9/9)")
     print("=" * 60)
+    db.DB_FILE = original_db_file
+    shutil.rmtree(temp_dir, ignore_errors=True)
 
 if __name__ == "__main__":
     test_all()
