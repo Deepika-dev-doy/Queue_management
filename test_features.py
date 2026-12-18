@@ -39,7 +39,26 @@ def test_all():
 
     # 2. Login Hashing & Roles
     print("\n[2/8] Testing Password Hashing & Roles...")
+    conn = db.get_db_connection()
+    existing_hashes = {
+        row["username"]: row["password_hash"]
+        for row in conn.execute(
+            "SELECT username, password_hash FROM users WHERE username IN ('staff', 'admin')"
+        ).fetchall()
+    }
+    conn.close()
     auth.seed_default_users()
+    auth.seed_default_users()
+    conn = db.get_db_connection()
+    repeated_hashes = {
+        row["username"]: row["password_hash"]
+        for row in conn.execute(
+            "SELECT username, password_hash FROM users WHERE username IN ('staff', 'admin')"
+        ).fetchall()
+    }
+    conn.close()
+    for username, password_hash in existing_hashes.items():
+        assert repeated_hashes[username] == password_hash, f"{username} password hash changed"
     staff_user = auth.authenticate_user("staff", "staff123")
     assert staff_user is not None and staff_user["role"] == "staff", "Staff authentication failed"
     admin_user = auth.authenticate_user("admin", "admin123")

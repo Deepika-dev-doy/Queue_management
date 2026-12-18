@@ -24,21 +24,23 @@ def verify_password(stored_hash: str, provided_password: str) -> bool:
 def seed_default_users():
     """Ensure staff and admin default accounts exist."""
     conn = get_db_connection()
-    with conn:
-        cur = conn.cursor()
-        cur.execute("SELECT username FROM users WHERE username = 'staff'")
-        if not cur.fetchone():
-            cur.execute(
-                "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
-                ("staff", hash_password("staff123"), "staff")
-            )
-        cur.execute("SELECT username FROM users WHERE username = 'admin'")
-        if not cur.fetchone():
-            cur.execute(
-                "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
-                ("admin", hash_password("admin123"), "admin")
-            )
-    conn.close()
+    try:
+        default_users = (
+            ("staff", "staff123", "staff"),
+            ("admin", "admin123", "admin"),
+        )
+        with conn:
+            cur = conn.cursor()
+            for username, password, role in default_users:
+                cur.execute(
+                    """
+                    INSERT OR IGNORE INTO users (username, password_hash, role)
+                    VALUES (?, ?, ?)
+                    """,
+                    (username, hash_password(password), role),
+                )
+    finally:
+        conn.close()
 
 def authenticate_user(username: str, password: str):
     """Check credentials and return user info dict or None."""
